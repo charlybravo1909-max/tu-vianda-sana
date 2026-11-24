@@ -10,10 +10,10 @@
     'La cantidad de calorías a consumir es un valor aproximado en base al peso habitual de cada vianda (360–450 g) y a las cantidades de ingredientes que conforman tu comida.';
 
   const GOALS = [
-    { id: 'light', label: 'Liviano', kcal: 450, icon: '🌿' },
-    { id: 'balanced', label: 'Equilibrado', kcal: 650, icon: '⚖️' },
-    { id: 'power', label: 'Power / Fit', kcal: 850, icon: '💪' },
-    { id: 'free', label: 'Solo mirar', kcal: null, icon: '✨' }
+    { id: 'light', label: 'Liviano', kcal: 450, icon: '🌿', range: 'Hasta 450 kcal' },
+    { id: 'balanced', label: 'Equilibrado', kcal: 650, icon: '⚖️', range: 'Hasta 650 kcal' },
+    { id: 'power', label: 'Power / Fit', kcal: 850, icon: '💪', range: 'Hasta 850 kcal' },
+    { id: 'free', label: 'Solo mirar', kcal: null, icon: '✨', range: 'Sin límite fijo' }
   ];
 
   // Tabla de referencia por ID (porción estándar 360–450 g)
@@ -131,6 +131,79 @@
 
   function getGoal() {
     return GOALS.find((g) => g.id === nvState.goalId) || GOALS[1];
+  }
+
+  function setGoal(goalId) {
+    if (!GOALS.some((g) => g.id === goalId)) return;
+    nvState.goalId = goalId;
+    saveNvState();
+    refreshAll();
+  }
+
+  // Evalúa el estado de cumplimiento respecto a la meta elegida por el cliente
+  function getGoalCompliance(totalKcal, goal) {
+    if (!goal || !goal.kcal) {
+      return {
+        state: 'free',
+        barColor: 'bg-emerald-400',
+        ringColor: '#34d399',
+        pillLabel: 'Tu Balance',
+        pillLabelClass: 'text-emerald-300',
+        pct: 0,
+        rawPct: 0
+      };
+    }
+    const rawPct = Math.round((totalKcal / goal.kcal) * 100);
+    const pct = Math.min(rawPct, 100);
+    const diff = goal.kcal - totalKcal;
+
+    if (totalKcal <= 0) {
+      return {
+        state: 'empty',
+        barColor: 'bg-emerald-400',
+        ringColor: '#34d399',
+        pillLabel: `Meta: ${goal.label}`,
+        pillLabelClass: 'text-emerald-300',
+        pct: 0,
+        rawPct: 0,
+        diff
+      };
+    }
+    if (totalKcal <= goal.kcal) {
+      const sweetSpot = totalKcal >= goal.kcal * 0.75;
+      return {
+        state: sweetSpot ? 'achieved' : 'on_track',
+        barColor: 'bg-emerald-400',
+        ringColor: '#34d399',
+        pillLabel: sweetSpot ? `🎯 ${goal.label}` : `✅ ${goal.label}`,
+        pillLabelClass: 'text-emerald-300',
+        pct,
+        rawPct,
+        diff
+      };
+    }
+    if (totalKcal <= goal.kcal * 1.15) {
+      return {
+        state: 'near_over',
+        barColor: 'bg-amber-400',
+        ringColor: '#fbbf24',
+        pillLabel: `⚠️ +${Math.abs(diff)} kcal`,
+        pillLabelClass: 'text-amber-300',
+        pct: 100,
+        rawPct,
+        diff
+      };
+    }
+    return {
+      state: 'over',
+      barColor: 'bg-rose-400',
+      ringColor: '#fb7185',
+      pillLabel: `🔴 +${Math.abs(diff)} kcal`,
+      pillLabelClass: 'text-rose-300',
+      pct: 100,
+      rawPct,
+      diff
+    };
   }
 
   // Estimador inteligente para platos que cambian a diario en Google Sheets (Menús, Licuados, Postres, etc.)
@@ -377,15 +450,8 @@
     document.head.appendChild(style);
   }
 
-  function getAchievedGoalId(totalKcal) {
-    if (!totalKcal || totalKcal <= 0) return 'free';
-    if (totalKcal <= 450) return 'light';
-    if (totalKcal <= 650) return 'balanced';
-    return 'power';
-  }
-
   function renderGoalBar() {
-    // "Tu meta de hoy" ahora se muestra exclusivamente dentro del modal "Tu Balance"
+    // "Tu meta de hoy" se muestra exclusivamente dentro del modal "Tu Balance"
     const host = document.getElementById('nutri-goal-bar-host');
     if (host) host.innerHTML = '';
   }
@@ -409,6 +475,7 @@
 
         const est = estimateNutrition(item, kind);
         const pct = goal.kcal ? Math.round((est.kcal / goal.kcal) * 100) : null;
+        const overGoal = goal.kcal && est.kcal > goal.kcal;
 
         const wrap = document.createElement('div');
         wrap.className = 'nv-card-badge mt-2.5 flex flex-wrap items-center gap-1.5';
@@ -418,7 +485,7 @@
             <span class="text-emerald-700 font-semibold">· Ver macros</span>
           </button>
           <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">${est.tag}</span>
-          ${pct !== null ? `<span class="text-[10px] font-bold text-emerald-700">${pct}% de tu meta</span>` : ''}
+          ${pct !== null ? `<span class="text-[10px] font-bold ${overGoal ? 'text-amber-700' : 'text-emerald-700'}">${pct}% de tu meta (${goal.label})</span>` : ''}
         `;
         wrap.querySelector('.nv-open-dish').addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -462,8 +529,9 @@
 
     let stroke = '#10b981';
     if (stats.kcal === 0) stroke = '#cbd5e1';
+    else if (goal.kcal && stats.kcal > goal.kcal * 1.15) stroke = '#fb7185';
+    else if (goal.kcal && stats.kcal > goal.kcal) stroke = '#f59e0b';
     else if (stats.kcal < 340) stroke = '#14b8a6';
-    else if (stats.kcal > 600) stroke = '#f59e0b';
 
     const totalG = Math.max(stats.p + stats.c + stats.f, 1);
     const pPct = Math.round((stats.p / totalG) * 100);
@@ -471,6 +539,16 @@
     const fPct = Math.round((stats.f / totalG) * 100);
     const popClass = stats.kcal !== nvState.lastSaladKcal ? 'nv-kcal-pop' : '';
     nvState.lastSaladKcal = stats.kcal;
+
+    let goalTagHtml = '';
+    if (goal.kcal && stats.kcal > 0) {
+      const pctGoal = Math.round((stats.kcal / goal.kcal) * 100);
+      if (stats.kcal <= goal.kcal) {
+        goalTagHtml = `<span class="text-xs font-bold text-emerald-300">✅ ${pctGoal}% de tu meta ${goal.label} (${goal.kcal} kcal)</span>`;
+      } else {
+        goalTagHtml = `<span class="text-xs font-bold text-amber-300">⚠️ +${stats.kcal - goal.kcal} kcal sobre tu meta ${goal.label} (${goal.kcal})</span>`;
+      }
+    }
 
     gaugeHost.innerHTML = `
       <div class="rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-green-900 text-white p-4 sm:p-5 shadow-md border border-emerald-800">
@@ -491,7 +569,7 @@
               <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold border ${stats.badgeClass}">
                 ${stats.badge}
               </span>
-              ${goal.kcal && stats.kcal > 0 ? `<span class="text-xs font-bold text-amber-300">${Math.round((stats.kcal / goal.kcal) * 100)}% de tu meta (${goal.kcal})</span>` : ''}
+              ${goalTagHtml}
             </div>
 
             <div class="grid grid-cols-3 gap-2">
@@ -574,10 +652,10 @@
 
     const totals = getCartNutriTotals(appState);
     const goal = getGoal();
+    const compliance = getGoalCompliance(totals.totalKcal, goal);
     const target = goal.kcal || 650;
     const ratio = Math.min(totals.totalKcal / target, 1);
     const circ = 87.96; // r=14
-    const strokeColor = goal.kcal && totals.totalKcal > goal.kcal * 1.15 ? '#fbbf24' : '#34d399';
 
     if (!pill) {
       pill = document.createElement('button');
@@ -592,13 +670,13 @@
       <div class="relative w-8 h-8 shrink-0">
         <svg viewBox="0 0 34 34" class="w-8 h-8 -rotate-90">
           <circle cx="17" cy="17" r="14" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="3" />
-          <circle cx="17" cy="17" r="14" fill="none" stroke="${strokeColor}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${(circ * (1 - ratio)).toFixed(1)}" class="nv-gauge-arc" />
+          <circle cx="17" cy="17" r="14" fill="none" stroke="${compliance.ringColor}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${(circ * (1 - ratio)).toFixed(1)}" class="nv-gauge-arc" />
         </svg>
         <span class="absolute inset-0 flex items-center justify-center text-[11px]">🔥</span>
       </div>
       <div class="text-left leading-tight">
-        <div class="text-[10px] text-emerald-300 font-bold">Tu Balance</div>
-        <div class="text-xs sm:text-sm font-extrabold tabular-nums">~${totals.totalKcal} <span class="text-[10px] font-medium text-emerald-200">kcal</span></div>
+        <div class="text-[10px] ${compliance.pillLabelClass} font-bold whitespace-nowrap">${compliance.pillLabel}</div>
+        <div class="text-xs sm:text-sm font-extrabold tabular-nums whitespace-nowrap">~${totals.totalKcal}${goal.kcal ? `<span class="text-[10px] font-semibold text-emerald-300">/${goal.kcal}</span>` : ''} <span class="text-[10px] font-medium text-emerald-200">kcal</span></div>
       </div>
     `;
   }
@@ -734,27 +812,27 @@
     const panel = document.getElementById('nv-modal-panel');
     const totals = getCartNutriTotals(appState);
 
-    const achievedId = getAchievedGoalId(totals.totalKcal);
-    const achievedGoal = GOALS.find((g) => g.id === achievedId) || GOALS[3];
-    const target = achievedGoal.kcal || 650;
-    const pct = totals.totalKcal > 0 ? Math.min(Math.round((totals.totalKcal / target) * 100), 100) : 0;
-
-    const goalMetaInfo = {
-      light: { range: 'Hasta 450 kcal' },
-      balanced: { range: '451 a 650 kcal' },
-      power: { range: 'Más de 650 kcal' },
-      free: { range: 'Sin platos aún' }
-    };
+    const selectedGoal = getGoal();
+    const compliance = getGoalCompliance(totals.totalKcal, selectedGoal);
 
     let statusHtml = '';
-    if (totals.items.length === 0) {
-      statusHtml = '<div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-center text-xs text-emerald-900">✨ Estás en modo <strong>Solo mirar</strong>. Sumá un plato o armá tu ensalada para ver qué meta estás cumpliendo hoy.</div>';
-    } else if (achievedId === 'light') {
-      statusHtml = `<div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-900">🌿 Con ~${totals.totalKcal} kcal aprox. estás cumpliendo la meta <strong>Liviano</strong> (hasta 450 kcal). ¡Súper fresca y liviana!</div>`;
-    } else if (achievedId === 'balanced') {
-      statusHtml = `<div class="rounded-2xl bg-emerald-100 border border-emerald-300 p-3 text-xs font-bold text-emerald-950">⚖️ Con ~${totals.totalKcal} kcal aprox. estás cumpliendo la meta <strong>Equilibrado</strong> (451 a 650 kcal). ¡Muy buen balance para tu almuerzo!</div>`;
+    if (selectedGoal.id === 'free') {
+      if (totals.items.length === 0) {
+        statusHtml = '<div class="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">✨ Estás en modo <strong>Solo mirar</strong>. Sumá tus platos libremente para consultar sus calorías aproximadas, o elegí una meta arriba para hacer seguimiento.</div>';
+      } else {
+        statusHtml = `<div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-900">✨ Modo <strong>Solo mirar</strong> activo: tu pedido actual suma <strong>~${totals.totalKcal} kcal aprox.</strong> Elegí una meta arriba si querés verificar si estás dentro de tu objetivo.</div>`;
+      }
+    } else if (compliance.state === 'empty') {
+      statusHtml = `<div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-900">🎯 Elegiste la meta <strong>${selectedGoal.label}</strong> (hasta ${selectedGoal.kcal} kcal). Sumá un plato o armá tu ensalada y te iremos indicando si vas cumpliendo tu objetivo.</div>`;
+    } else if (compliance.state === 'on_track') {
+      statusHtml = `<div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-900">✅ ¡Vas cumpliendo tu meta <strong>${selectedGoal.label}</strong>! Llevás ~${totals.totalKcal} de ${selectedGoal.kcal} kcal (${compliance.rawPct}%) · Te quedan ~${compliance.diff} kcal disponibles.</div>`;
+    } else if (compliance.state === 'achieved') {
+      const marginText = compliance.diff > 0 ? `te queda un margen de ~${compliance.diff} kcal` : 'justo en el límite';
+      statusHtml = `<div class="rounded-2xl bg-emerald-100 border border-emerald-300 p-3 text-xs font-bold text-emerald-950">🎯 ¡Excelente! Estás cumpliendo tu meta <strong>${selectedGoal.label}</strong> con ~${totals.totalKcal} de ${selectedGoal.kcal} kcal (${compliance.rawPct}% · ${marginText}).</div>`;
+    } else if (compliance.state === 'near_over') {
+      statusHtml = `<div class="rounded-2xl bg-amber-50 border border-amber-300 p-3 text-xs font-bold text-amber-950">⚠️ Te pasaste un poco de tu meta <strong>${selectedGoal.label}</strong> (+~${Math.abs(compliance.diff)} kcal sobre ${selectedGoal.kcal} kcal). Podés ajustar algún producto o elegir una meta mayor.</div>`;
     } else {
-      statusHtml = `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-xs font-bold text-amber-950">💪 Con ~${totals.totalKcal} kcal aprox. estás cumpliendo la meta <strong>Power / Fit</strong> (+650 kcal). Ideal para jornadas activas o pedidos completos.</div>`;
+      statusHtml = `<div class="rounded-2xl bg-rose-50 border border-rose-300 p-3 text-xs font-bold text-rose-900">🔴 No estás cumpliendo la meta <strong>${selectedGoal.label}</strong>: superaste el límite por ~${Math.abs(compliance.diff)} kcal (~${totals.totalKcal} vs. ${selectedGoal.kcal} kcal). Podés ajustar tu pedido o cambiar tu meta arriba.</div>`;
     }
 
     panel.innerHTML = `
@@ -774,13 +852,20 @@
               <div class="text-3xl font-extrabold tabular-nums">~${totals.totalKcal} <span class="text-sm font-medium text-emerald-200">kcal aprox.</span></div>
             </div>
             <div class="text-right text-xs text-emerald-200">
-              <span class="block text-[10px] uppercase tracking-wide text-emerald-300 font-bold">Tu meta actual</span>
-              <strong class="text-white">${achievedGoal.icon} ${achievedGoal.label}</strong>
+              <span class="block text-[10px] uppercase tracking-wide text-emerald-300 font-bold">Meta elegida</span>
+              <strong class="text-white">${selectedGoal.icon} ${selectedGoal.label}</strong>
+              ${selectedGoal.kcal ? `<span class="block text-[10px] text-emerald-300 font-semibold">Objetivo: ${selectedGoal.kcal} kcal</span>` : ''}
             </div>
           </div>
-          ${totals.totalKcal > 0 ? `
-            <div class="h-2.5 bg-white/15 rounded-full overflow-hidden">
-              <div class="h-full rounded-full nv-macro-bar ${achievedId === 'power' ? 'bg-amber-400' : 'bg-emerald-400'}" style="width:${pct}%"></div>
+          ${selectedGoal.kcal ? `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[11px] font-semibold">
+                <span class="text-emerald-200">Progreso hacia tu meta</span>
+                <span class="${compliance.state === 'over' ? 'text-rose-300' : compliance.state === 'near_over' ? 'text-amber-300' : 'text-emerald-300'} font-extrabold tabular-nums">${compliance.rawPct}%</span>
+              </div>
+              <div class="h-2.5 bg-white/15 rounded-full overflow-hidden">
+                <div class="h-full rounded-full nv-macro-bar ${compliance.barColor}" style="width:${compliance.pct}%"></div>
+              </div>
             </div>
           ` : ''}
           <div class="grid grid-cols-3 gap-2 text-center">
@@ -800,30 +885,30 @@
           <p class="text-[11px] text-emerald-200/90 pt-1.5 border-t border-white/10 leading-snug">ℹ️ ${APPROX_NOTICE}</p>
         </div>
 
-        <!-- Tu meta de hoy (dentro de Tu Balance, sombreando la meta que cumple según sus calorías) -->
+        <!-- Tu meta de hoy (seleccionable por el cliente) -->
         <div class="rounded-2xl bg-slate-50 border border-emerald-200/80 p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900">🔥 Tu meta de hoy</span>
-            <span class="text-[10px] font-bold text-emerald-700">Según tus calorías</span>
+            <span class="text-[10px] font-bold text-emerald-700">Tocá para elegir</span>
           </div>
           <div class="grid grid-cols-2 gap-2">
             ${GOALS.map((g) => {
-              const isCurrent = g.id === achievedId;
-              const sub = (goalMetaInfo[g.id] && goalMetaInfo[g.id].range) || '';
+              const isSelected = g.id === selectedGoal.id;
               return `
-                <div class="rounded-xl px-2.5 py-2 border transition ${
-                  isCurrent
-                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-300'
-                    : 'bg-white text-slate-500 border-slate-200 opacity-75'
-                }">
+                <button type="button" data-nv-goal="${g.id}" aria-pressed="${isSelected ? 'true' : 'false'}"
+                  class="text-left rounded-xl px-2.5 py-2 border transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-300'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40'
+                  }">
                   <div class="flex items-center justify-between gap-1">
                     <span class="text-xs font-extrabold whitespace-nowrap">${g.icon} ${g.label}</span>
-                    ${isCurrent ? '<span class="text-[10px] font-black bg-amber-300 text-emerald-950 px-1.5 py-0.5 rounded-full leading-none">✓</span>' : ''}
+                    ${isSelected ? '<span class="text-[10px] font-black bg-amber-300 text-emerald-950 px-1.5 py-0.5 rounded-full leading-none">✓</span>' : ''}
                   </div>
-                  <div class="text-[10px] mt-0.5 font-semibold ${isCurrent ? 'text-emerald-100' : 'text-slate-400'}">
-                    ${sub}${isCurrent ? ' · Estás acá' : ''}
+                  <div class="text-[10px] mt-0.5 font-semibold ${isSelected ? 'text-emerald-100' : 'text-slate-500'}">
+                    ${g.range}${isSelected ? ' · Elegida' : ''}
                   </div>
-                </div>
+                </button>
               `;
             }).join('')}
           </div>
@@ -853,6 +938,14 @@
         </button>
       </div>
     `;
+
+    panel.querySelectorAll('[data-nv-goal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextId = btn.getAttribute('data-nv-goal');
+        setGoal(nextId);
+        openBalanceModal();
+      });
+    });
 
     panel.querySelectorAll('[data-nv-close]').forEach((b) => b.addEventListener('click', closeNvModal));
     root.classList.remove('hidden');
