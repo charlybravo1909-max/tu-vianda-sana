@@ -153,7 +153,7 @@
       <button type="button" data-tab="licuados"
         class="tab-btn text-left px-3 py-3 sm:px-4 sm:py-3.5 rounded-2xl border-2 shadow-sm min-h-[64px] cursor-pointer flex items-center gap-2.5">
         <span class="tab-num w-6 h-6 sm:w-7 sm:h-7 rounded-full text-xs sm:text-sm font-black flex items-center justify-center shrink-0">4</span>
-        <div class="min-w-0 font-extrabold text-[13px] sm:text-[15px] leading-snug tracking-tight">🥤 Licuados y Postres</div>
+        <div class="min-w-0 font-extrabold text-[13px] sm:text-[15px] leading-snug tracking-tight">🥤 Licuados, Otras Bebidas y Postres</div>
       </button>
     </nav>
 
@@ -260,6 +260,18 @@
           <h2 class="text-lg font-extrabold text-rose-950">🥤 Licuados / Smoothies</h2>
           <p class="text-xs text-rose-800">Precio individual $8.000 — <strong>$6.000 llevando cualquier comida</strong> • Ocultos si no hay stock</p>
           <div id="licuados-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-3"></div>
+        </div>
+
+        <div class="pt-2 border-t border-rose-200/70">
+          <h2 class="text-lg font-extrabold text-rose-950">🫧 Gaseosas</h2>
+          <p class="text-xs text-rose-800">Opciones frías para acompañar tu vianda • Ocultas si no hay stock</p>
+          <div id="gaseosas-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-3"></div>
+        </div>
+
+        <div class="pt-2 border-t border-rose-200/70">
+          <h2 class="text-lg font-extrabold text-rose-950">💧 Aguas Saborizadas</h2>
+          <p class="text-xs text-rose-800">Refrescantes y livianas • Ocultas si no hay stock</p>
+          <div id="aguas-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-3"></div>
         </div>
 
         <div class="pt-2 border-t border-rose-200/70">
@@ -523,7 +535,12 @@
         { id: 'lp11', tipo: 'Postre Saludable', nombre: '🍦 YOGURT GRIEGO FITNESS', precio: 7000, descripcion: 'Bowl de yogurt griego con granola.', stock: 'SI' },
         { id: 'lp12', tipo: 'Licuado / Smoothie', nombre: 'ALTO VALLE CITRUS', precio: 8000, descripcion: 'Pera del Valle + manzana roja + jugo de naranja + hielo. Dulce, liviano y bien refrescante con fruta fresca de estación.', stock: 'SI' },
         { id: 'lp13', tipo: 'Licuado / Smoothie', nombre: 'PATAGONIA BERRIES', precio: 8000, descripcion: 'Arándanos + frambuesas + frutillas + jugo de naranja. Antioxidante, intenso y naturalmente dulce.', stock: 'SI' },
-        { id: 'lp14', tipo: 'Postre Saludable', nombre: 'Gelatina', precio: 7000, descripcion: 'Gelatina fresca y liviana, ideal para un postre suave después del almuerzo.', stock: 'SI' }
+        { id: 'lp14', tipo: 'Postre Saludable', nombre: 'Gelatina', precio: 3000, descripcion: 'Gelatina fresca y liviana, ideal para un postre suave después del almuerzo.', stock: 'NO' },
+        { id: 'lp15', tipo: 'Gaseosa', nombre: 'Coca-Cola Zero', precio: 0, descripcion: 'Gaseosa sin azúcar bien fría.', stock: 'NO' },
+        { id: 'lp16', tipo: 'Gaseosa', nombre: 'Sprite Zero', precio: 0, descripcion: 'Gaseosa lima-limón sin azúcar bien fría.', stock: 'NO' },
+        { id: 'lp17', tipo: 'Agua Saborizada', nombre: 'Agua Saborizada Pomelo', precio: 0, descripcion: 'Agua saborizada sabor pomelo bien fría.', stock: 'NO' },
+        { id: 'lp18', tipo: 'Agua Saborizada', nombre: 'Agua Saborizada Manzana', precio: 0, descripcion: 'Agua saborizada sabor manzana bien fría.', stock: 'NO' },
+        { id: 'lp19', tipo: 'Agua Saborizada', nombre: 'Agua Saborizada Naranja', precio: 0, descripcion: 'Agua saborizada sabor naranja bien fría.', stock: 'NO' }
       ],
       ingredientes: [
         { id: '101', nombre: 'Lechuga fresca', categoria: 'base', stock: 'SI' },
@@ -614,12 +631,27 @@
     }
 
     function isAvailable(stockVal) {
-      return String(stockVal || '').trim().toUpperCase() === 'SI';
+      const s = String(stockVal || '')
+        .trim()
+        .toUpperCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return s === 'SI';
     }
 
     function isSmoothie(item) {
       const t = String(item.tipo || '').toLowerCase();
       return t.includes('licuado') || t.includes('smoothie');
+    }
+
+    function isGaseosa(item) {
+      const t = String(item.tipo || '').toLowerCase();
+      return t.includes('gaseosa');
+    }
+
+    function isAguaSaborizada(item) {
+      const t = String(item.tipo || '').toLowerCase();
+      return t.includes('agua') || t.includes('saborizada');
     }
 
     function hasMainDishInCart() {
@@ -763,12 +795,12 @@
 
         const parsedPL = plRows.filter(r => r.nombre).map(r => ({
           id: String(r.id || r.nombre),
-          tipo: r.tipo || 'Postre Saludable',
+          tipo: String(r.tipo || 'Postre Saludable').trim(),
           nombre: String(r.nombre).trim(),
-          precio: parsePrice(r.precio) || 7000,
+          precio: parsePrice(r.precio),
           descripcion: r.descripcion || '',
           kcal: r.kcal || '',
-          stock: r.stock || 'NO'
+          stock: String(r.stock || 'NO').trim()
         }));
         if (parsedPL.length > 0) state.catalog.postresLicuados = parsedPL;
 
@@ -1057,11 +1089,31 @@
       notifyNutriVisor();
     }
 
+    function renderSimplePLCard(item) {
+      return `
+        <div class="card-hover rounded-2xl border border-rose-200 bg-white p-4 flex flex-col justify-between gap-3">
+          <div>
+            <h3 class="font-extrabold text-base text-rose-950">${item.nombre}</h3>
+            <p class="text-xs text-rose-900/80 mt-1 leading-relaxed">${item.descripcion}</p>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-rose-100">
+            <span class="font-extrabold text-rose-950">${item.precio > 0 ? formatARS(item.precio) : 'A definir'}</span>
+            <button type="button" data-add-pl="${item.id}"
+              class="px-3.5 py-2 rounded-xl bg-rose-400 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer">
+              + Agregar
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     function renderLicuadosAndPostres() {
       const mainPresent = hasMainDishInCart();
       const avail = state.catalog.postresLicuados.filter(x => isAvailable(x.stock));
       const licuados = avail.filter(x => isSmoothie(x));
-      const postres = avail.filter(x => !isSmoothie(x));
+      const gaseosas = avail.filter(x => !isSmoothie(x) && isGaseosa(x));
+      const aguas = avail.filter(x => !isSmoothie(x) && !isGaseosa(x) && isAguaSaborizada(x));
+      const postres = avail.filter(x => !isSmoothie(x) && !isGaseosa(x) && !isAguaSaborizada(x));
 
       const licGrid = document.getElementById('licuados-grid');
       if (licuados.length === 0) {
@@ -1093,25 +1145,29 @@
         }).join('');
       }
 
+      const gasGrid = document.getElementById('gaseosas-grid');
+      if (gasGrid) {
+        if (gaseosas.length === 0) {
+          gasGrid.innerHTML = '<p class="text-sm text-rose-800 col-span-full py-3">No hay gaseosas disponibles en este momento.</p>';
+        } else {
+          gasGrid.innerHTML = gaseosas.map(renderSimplePLCard).join('');
+        }
+      }
+
+      const aguaGrid = document.getElementById('aguas-grid');
+      if (aguaGrid) {
+        if (aguas.length === 0) {
+          aguaGrid.innerHTML = '<p class="text-sm text-rose-800 col-span-full py-3">No hay aguas saborizadas disponibles en este momento.</p>';
+        } else {
+          aguaGrid.innerHTML = aguas.map(renderSimplePLCard).join('');
+        }
+      }
+
       const posGrid = document.getElementById('postres-grid');
       if (postres.length === 0) {
         posGrid.innerHTML = '<p class="text-sm text-rose-800 col-span-full py-3">No hay postres disponibles en este momento.</p>';
       } else {
-        posGrid.innerHTML = postres.map(p => `
-          <div class="card-hover rounded-2xl border border-rose-200 bg-white p-4 flex flex-col justify-between gap-3">
-            <div>
-              <h3 class="font-extrabold text-base text-rose-950">${p.nombre}</h3>
-              <p class="text-xs text-rose-900/80 mt-1 leading-relaxed">${p.descripcion}</p>
-            </div>
-            <div class="flex items-center justify-between pt-2 border-t border-rose-100">
-              <span class="font-extrabold text-rose-950">${formatARS(p.precio)}</span>
-              <button type="button" data-add-pl="${p.id}"
-                class="px-3.5 py-2 rounded-xl bg-rose-400 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer">
-                + Agregar
-              </button>
-            </div>
-          </div>
-        `).join('');
+        posGrid.innerHTML = postres.map(renderSimplePLCard).join('');
       }
     }
 
