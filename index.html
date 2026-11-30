@@ -309,6 +309,7 @@
       </div>
 
       <div class="p-5 overflow-y-auto space-y-4">
+        <div id="cart-stock-alert" class="hidden rounded-2xl bg-rose-50 border-2 border-rose-300 p-3 text-xs text-rose-900 font-semibold leading-snug"></div>
         <div id="cart-items-list" class="space-y-2.5"></div>
 
         <div id="promo-applied-box" class="hidden rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 font-semibold">
@@ -493,10 +494,7 @@
         limite_aderezo: 1,
         webhook_pedidos: ''
       },
-      menus: [
-        { id: 'm1', codigo: '1.1 Opción 1', nombre: 'Wok Power Proteico', precio: 15000, descripcion: 'Bowl saludable de arroz con carne picada y vegetales salteados', stock: 'SI' },
-        { id: 'm2', codigo: '1.2 Opción 2', nombre: 'Guiso de Lentejas', precio: 15000, descripcion: 'Guiso casero nutritivo de lentejas seleccionadas.', stock: 'NO' }
-      ],
+      menus: [],
       ensaladas: [
         { id: 'h1', codigo: '2.1', nombre: '🥘 Power Bowl Integral', precio: 15000, descripcion: 'Tallarines integrales con arvejas, calabaza, huevo, zanahoria, pollo y aderezo de la casa.', stock: 'NO' },
         { id: 'h2', codigo: '2.2', nombre: '🌴 Premium Tropical', precio: 15000, descripcion: 'Lechuga, fetas de lomo, queso azul, mango, palta, tomates cherry, crutones y aderezo de la casa.', stock: 'SI' },
@@ -592,6 +590,31 @@
       ]
     };
 
+    function getArgentinaDateKey() {
+      try {
+        const parts = new Intl.DateTimeFormat('es-AR', {
+          timeZone: 'America/Argentina/Buenos_Aires',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(new Date());
+        const get = (t) => (parts.find(p => p.type === t) || {}).value || '';
+        return `${get('year')}-${get('month').padStart(2, '0')}-${get('day').padStart(2, '0')}`;
+      } catch (e) {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+    }
+
+    function normalizeItemName(str) {
+      return String(str || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+    }
+
     let state = {
       catalog: JSON.parse(JSON.stringify(FALLBACK_DATA)),
       cart: [],
@@ -601,18 +624,129 @@
       selectedHouseAderezo: 'Dip de la casa',
       paymentMethod: 'transferencia',
       paymentWallet: 'Banco',
-      activeTab: 'menus'
+      activeTab: 'menus',
+      catalogLoadedLive: false,
+      catalogSyncing: true,
+      catalogSyncError: false,
+      catalogDateKey: '',
+      lastSyncAt: 0,
+      syncPromise: null,
+      isValidatingOrder: false
     };
 
     try {
-      const savedCart = localStorage.getItem('tvs_cart_v1');
-      if (savedCart) state.cart = JSON.parse(savedCart);
+      const todayKey = getArgentinaDateKey();
+      const savedDate = localStorage.getItem('tvs_cart_date_v1');
+      if (savedDate === todayKey) {
+        const savedCart = localStorage.getItem('tvs_cart_v1');
+        if (savedCart) state.cart = JSON.parse(savedCart);
+      } else {
+        localStorage.removeItem('tvs_cart_v1');
+        localStorage.setItem('tvs_cart_date_v1', todayKey);
+        state.cart = [];
+      }
     } catch (e) {}
 
     function saveCart() {
       try {
         localStorage.setItem('tvs_cart_v1', JSON.stringify(state.cart));
+        localStorage.setItem('tvs_cart_date_v1', getArgentinaDateKey());
       } catch (e) {}
+    }
+
+    function showCartStockAlert(msg) {
+      const box = document.getElementById('cart-stock-alert');
+      if (!box) return;
+      if (!msg) {
+        box.textContent = '';
+        box.classList.add('hidden');
+      } else {
+        box.textContent = msg;
+        box.classList.remove('hidden');
+      }
+    }
+
+    function reconcileCartWithCatalog() {
+      if (!state.catalogLoadedLive || state.cart.length === 0) return [];
+      const removedNames = [];
+      const nextCart = [];
+
+      for (const item of state.cart) {
+        const key = String(item.key || '');
+        const itemNorm = normalizeItemName(item.name);
+
+        if (key.startsWith('menu_')) {
+          const match = state.catalog.menus.find(
+            m => isAvailable(m.stock) && normalizeItemName(m.nombre) === itemNorm
+          );
+          if (!match) {
+            removedNames.push(item.name);
+            continue;
+          }
+          item.basePrice = match.precio || state.catalog.config.precio_menu || item.basePrice;
+          item.detail = match.codigo || item.detail;
+          nextCart.push(item);
+        } else if (key.startsWith('ens_')) {
+          const match = state.catalog.ensaladas.find(
+            e => isAvailable(e.stock) && normalizeItemName(e.nombre) === itemNorm
+          );
+          if (!match) {
+            removedNames.push(item.name);
+            continue;
+          }
+          item.basePrice = match.precio || item.basePrice;
+          nextCart.push(item);
+        } else if (key.startsWith('wrap_')) {
+          const match = state.catalog.wraps.find(
+            w => isAvailable(w.stock) && normalizeItemName(w.nombre) === itemNorm
+          );
+          if (!match) {
+            removedNames.push(item.name);
+            continue;
+          }
+          item.basePrice = match.precio || item.basePrice;
+          nextCart.push(item);
+        } else if (key.startsWith('pl_')) {
+          const match = state.catalog.postresLicuados.find(
+            p => isAvailable(p.stock) && normalizeItemName(p.nombre) === itemNorm
+          );
+          if (!match) {
+            removedNames.push(item.name);
+            continue;
+          }
+          item.basePrice = match.precio || item.basePrice;
+          nextCart.push(item);
+        } else {
+          nextCart.push(item);
+        }
+      }
+
+      if (removedNames.length > 0) {
+        state.cart = nextCart;
+        saveCart();
+      }
+      return removedNames;
+    }
+
+    function resetIfNewDay() {
+      const todayKey = getArgentinaDateKey();
+      const savedDate = (() => {
+        try { return localStorage.getItem('tvs_cart_date_v1'); } catch (e) { return todayKey; }
+      })();
+      if ((state.catalogDateKey && state.catalogDateKey !== todayKey) || (savedDate && savedDate !== todayKey)) {
+        state.catalogLoadedLive = false;
+        state.catalogSyncing = true;
+        state.catalogSyncError = false;
+        state.catalog.menus = [];
+        if (state.cart.length > 0) {
+          state.cart = [];
+          saveCart();
+        }
+        showCartStockAlert('');
+        renderAll();
+        return true;
+      }
+      return false;
     }
 
     function parsePrice(val) {
@@ -694,8 +828,20 @@
     }
 
     async function fetchSheetTab(sheetName) {
-      const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(sheetName)}&cb=${Date.now()}`;
-      const res = await fetch(url, { cache: 'no-store' });
+      const nonce = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(sheetName)}&cb=${nonce}`;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 9000) : null;
+      let res;
+      try {
+        res = await fetch(url, {
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'error'));
       const text = await res.text();
       const match = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?/);
       if (!match) throw new Error('Invalid gviz response');
@@ -729,108 +875,144 @@
     }
 
     async function syncCatalog(manual = false) {
+      if (state.syncPromise) return state.syncPromise;
       const badge = document.getElementById('sync-badge');
-      try {
-        const [cfgRows, menuRows, ensRows, wrapRows, plRows, ingRows, addRows] = await Promise.all([
-          fetchSheetTab('Config'),
-          fetchSheetTab('Menus'),
-          fetchSheetTab('Ensaladas'),
-          fetchSheetTab('Wraps y Omelette'),
-          fetchSheetTab('Postres y Licuados'),
-          fetchSheetTab('Ingredientes'),
-          fetchSheetTab('Adicionales')
-        ]);
-
-        if (cfgRows.length > 0) {
-          const c = cfgRows[0];
-          state.catalog.config = {
-            horario_texto: c.horario_texto || state.catalog.config.horario_texto,
-            whatsapp: String(c.whatsapp || state.catalog.config.whatsapp).replace(/\D/g, ''),
-            alias: c.alias || state.catalog.config.alias,
-            precio_menu: parsePrice(c.precio_menu) || 15000,
-            precio_arma_ensalada: parsePrice(c.precio_arma_ensalada) || 15000,
-            max_ingredientes: Number(c.max_ingredientes) || 6,
-            limite_base: Number(c.limite_base) || 1,
-            limite_proteina: Number(c.limite_proteina) || 2,
-            limite_legumbre: Number(c.limite_legumbre) || 5,
-            limite_vegetal: Number(c.limite_vegetal) || 6,
-            limite_fruto: Number(c.limite_fruto) || 1,
-            limite_especial: Number(c.limite_especial) || 1,
-            limite_aderezo: Number(c.limite_aderezo) || 1,
-            webhook_pedidos: String(c.webhook_pedidos || state.catalog.config.webhook_pedidos || '').trim()
-          };
-        }
-
-        const parsedMenus = menuRows.filter(r => r.nombre).map(r => ({
-          id: String(r.id || r.nombre),
-          codigo: r.codigo || '',
-          nombre: String(r.nombre).trim(),
-          precio: parsePrice(r.precio) || state.catalog.config.precio_menu || 15000,
-          descripcion: r.descripcion || '',
-          kcal: r.kcal || '',
-          stock: r.stock || 'NO'
-        }));
-        if (parsedMenus.length > 0) state.catalog.menus = parsedMenus;
-
-        const parsedEns = ensRows.filter(r => r.nombre).map(r => ({
-          id: String(r.id || r.nombre),
-          codigo: r.codigo || '',
-          nombre: String(r.nombre).trim(),
-          precio: parsePrice(r.precio) || 15000,
-          descripcion: r.descripcion || '',
-          kcal: r.kcal || '',
-          stock: r.stock || 'NO'
-        }));
-        if (parsedEns.length > 0) state.catalog.ensaladas = parsedEns;
-
-        const parsedWraps = wrapRows.filter(r => r.nombre).map(r => ({
-          id: String(r.id || r.nombre),
-          nombre: String(r.nombre).trim(),
-          precio: parsePrice(r.precio) || 15000,
-          descripcion: r.descripcion || '',
-          kcal: r.kcal || '',
-          stock: r.stock || 'NO'
-        }));
-        if (parsedWraps.length > 0) state.catalog.wraps = parsedWraps;
-
-        const parsedPL = plRows.filter(r => r.nombre).map(r => ({
-          id: String(r.id || r.nombre),
-          tipo: String(r.tipo || 'Postre Saludable').trim(),
-          nombre: String(r.nombre).trim(),
-          precio: parsePrice(r.precio),
-          descripcion: r.descripcion || '',
-          kcal: r.kcal || '',
-          stock: String(r.stock || 'NO').trim()
-        }));
-        if (parsedPL.length > 0) state.catalog.postresLicuados = parsedPL;
-
-        const parsedIng = ingRows.filter(r => r.nombre).map(r => ({
-          id: String(r.id || r.nombre),
-          nombre: String(r.nombre).trim(),
-          categoria: normalizeCategoryKey(r.categoria),
-          kcal: r.kcal || '',
-          stock: r.stock || 'NO'
-        }));
-        if (parsedIng.length > 0) state.catalog.ingredientes = parsedIng;
-
-        const parsedAdd = addRows.filter(r => r.nombre).map(r => ({
-          id: String(r.id || r.nombre),
-          nombre: String(r.nombre).trim(),
-          precio: parsePrice(r.precio) || 1000,
-          ayuda: r.ayuda || ''
-        }));
-        if (parsedAdd.length > 0) state.catalog.adicionales = parsedAdd;
-
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> En vivo';
-        badge.className = 'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
-        renderAll();
-        if (manual) showToast('Catálogo actualizado desde Google Sheets');
-      } catch (err) {
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Catálogo local';
+      state.catalogSyncing = true;
+      if (!state.catalogLoadedLive && badge) {
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span> Actualizando...';
         badge.className = 'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
-        renderAll();
-        if (manual) showToast('Usando catálogo local (verificá conexión)');
       }
+
+      const run = (async () => {
+        try {
+          const [cfgRows, menuRows, ensRows, wrapRows, plRows, ingRows, addRows] = await Promise.all([
+            fetchSheetTab('Config'),
+            fetchSheetTab('Menus'),
+            fetchSheetTab('Ensaladas'),
+            fetchSheetTab('Wraps y Omelette'),
+            fetchSheetTab('Postres y Licuados'),
+            fetchSheetTab('Ingredientes'),
+            fetchSheetTab('Adicionales')
+          ]);
+
+          if (cfgRows.length > 0) {
+            const c = cfgRows[0];
+            state.catalog.config = {
+              horario_texto: c.horario_texto || state.catalog.config.horario_texto,
+              whatsapp: String(c.whatsapp || state.catalog.config.whatsapp).replace(/\D/g, ''),
+              alias: c.alias || state.catalog.config.alias,
+              precio_menu: parsePrice(c.precio_menu) || 15000,
+              precio_arma_ensalada: parsePrice(c.precio_arma_ensalada) || 15000,
+              max_ingredientes: Number(c.max_ingredientes) || 6,
+              limite_base: Number(c.limite_base) || 1,
+              limite_proteina: Number(c.limite_proteina) || 2,
+              limite_legumbre: Number(c.limite_legumbre) || 5,
+              limite_vegetal: Number(c.limite_vegetal) || 6,
+              limite_fruto: Number(c.limite_fruto) || 1,
+              limite_especial: Number(c.limite_especial) || 1,
+              limite_aderezo: Number(c.limite_aderezo) || 1,
+              webhook_pedidos: String(c.webhook_pedidos || state.catalog.config.webhook_pedidos || '').trim()
+            };
+          }
+
+          const parsedMenus = menuRows.filter(r => r.nombre).map(r => ({
+            id: String(r.id || r.nombre),
+            codigo: r.codigo || '',
+            nombre: String(r.nombre).trim(),
+            precio: parsePrice(r.precio) || state.catalog.config.precio_menu || 15000,
+            descripcion: r.descripcion || '',
+            kcal: r.kcal || '',
+            stock: r.stock || 'NO'
+          }));
+          state.catalog.menus = parsedMenus;
+
+          const parsedEns = ensRows.filter(r => r.nombre).map(r => ({
+            id: String(r.id || r.nombre),
+            codigo: r.codigo || '',
+            nombre: String(r.nombre).trim(),
+            precio: parsePrice(r.precio) || 15000,
+            descripcion: r.descripcion || '',
+            kcal: r.kcal || '',
+            stock: r.stock || 'NO'
+          }));
+          state.catalog.ensaladas = parsedEns;
+
+          const parsedWraps = wrapRows.filter(r => r.nombre).map(r => ({
+            id: String(r.id || r.nombre),
+            nombre: String(r.nombre).trim(),
+            precio: parsePrice(r.precio) || 15000,
+            descripcion: r.descripcion || '',
+            kcal: r.kcal || '',
+            stock: r.stock || 'NO'
+          }));
+          state.catalog.wraps = parsedWraps;
+
+          const parsedPL = plRows.filter(r => r.nombre).map(r => ({
+            id: String(r.id || r.nombre),
+            tipo: String(r.tipo || 'Postre Saludable').trim(),
+            nombre: String(r.nombre).trim(),
+            precio: parsePrice(r.precio),
+            descripcion: r.descripcion || '',
+            kcal: r.kcal || '',
+            stock: String(r.stock || 'NO').trim()
+          }));
+          state.catalog.postresLicuados = parsedPL;
+
+          const parsedIng = ingRows.filter(r => r.nombre).map(r => ({
+            id: String(r.id || r.nombre),
+            nombre: String(r.nombre).trim(),
+            categoria: normalizeCategoryKey(r.categoria),
+            kcal: r.kcal || '',
+            stock: r.stock || 'NO'
+          }));
+          if (parsedIng.length > 0) state.catalog.ingredientes = parsedIng;
+
+          const parsedAdd = addRows.filter(r => r.nombre).map(r => ({
+            id: String(r.id || r.nombre),
+            nombre: String(r.nombre).trim(),
+            precio: parsePrice(r.precio) || 1000,
+            ayuda: r.ayuda || ''
+          }));
+          if (parsedAdd.length > 0) state.catalog.adicionales = parsedAdd;
+
+          state.catalogLoadedLive = true;
+          state.catalogSyncing = false;
+          state.catalogSyncError = false;
+          state.catalogDateKey = getArgentinaDateKey();
+          state.lastSyncAt = Date.now();
+
+          const removed = reconcileCartWithCatalog();
+          const dtNow = getArgentinaDateTimeParts();
+          if (badge) {
+            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> En vivo · ${dtNow.hora}`;
+            badge.className = 'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+          }
+          renderAll();
+          if (removed.length > 0) {
+            const msg = `⚠️ Actualizamos el menú de hoy y quitamos de tu pedido: ${removed.join(', ')} (ya no está disponible hoy).`;
+            showCartStockAlert(msg);
+            showToast(`Menú actualizado: se quitó ${removed[0]}`);
+          } else if (manual) {
+            showToast('Menú del día actualizado en vivo');
+          }
+          return { ok: true, removed };
+        } catch (err) {
+          state.catalogSyncing = false;
+          state.catalogSyncError = true;
+          if (badge) {
+            badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Sin conexión';
+            badge.className = 'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+          }
+          renderAll();
+          if (manual) showToast('No pudimos actualizar el menú (revisá tu conexión)');
+          return { ok: false, removed: [] };
+        } finally {
+          state.syncPromise = null;
+        }
+      })();
+
+      state.syncPromise = run;
+      return run;
     }
 
     function addToCart(entry) {
@@ -877,7 +1059,20 @@
         }
       }
       const menusGrid = document.getElementById('menus-grid');
-      if (availMenus.length === 0) {
+      if (!state.catalogLoadedLive && state.catalogSyncing) {
+        menusGrid.innerHTML = '<div class="col-span-full py-6 text-center text-sm font-semibold text-emerald-700">⏳ Cargando los menús de hoy en vivo...</div>';
+      } else if (!state.catalogLoadedLive && state.catalogSyncError) {
+        menusGrid.innerHTML = `
+          <div class="col-span-full rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center space-y-2.5">
+            <p class="text-sm font-bold text-amber-900">No pudimos cargar el menú actualizado de hoy.</p>
+            <p class="text-xs text-amber-800">Revisá tu conexión a internet para ver los platos disponibles del día.</p>
+            <button type="button" onclick="syncCatalog(true)"
+              class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+              🔄 Reintentar ahora
+            </button>
+          </div>
+        `;
+      } else if (availMenus.length === 0) {
         menusGrid.innerHTML = '<p class="text-sm text-emerald-700 col-span-full py-4 text-center">No hay menús del día disponibles en este momento.</p>';
       } else {
         menusGrid.innerHTML = availMenus.map(m => `
@@ -1225,7 +1420,7 @@
       const cartOk = state.cart.length > 0;
       const cashOk = document.getElementById('cash-change').value.trim().length > 0;
       const payOk = state.paymentMethod === 'efectivo' ? cashOk : document.getElementById('transfer-confirmed').checked;
-      btn.disabled = !(fieldsOk && cartOk && payOk);
+      btn.disabled = !(fieldsOk && cartOk && payOk && state.catalogLoadedLive && !state.isValidatingOrder);
     }
 
     window.__TVS_GET_STATE__ = () => state;
@@ -1607,7 +1802,38 @@
       } catch (e) {}
     }
 
-    document.getElementById('send-whatsapp-btn').addEventListener('click', () => {
+    document.getElementById('send-whatsapp-btn').addEventListener('click', async () => {
+      if (state.isValidatingOrder) return;
+      const sendBtn = document.getElementById('send-whatsapp-btn');
+      const originalLabel = sendBtn.textContent;
+      state.isValidatingOrder = true;
+      sendBtn.disabled = true;
+      sendBtn.textContent = '⏳ Verificando menú de hoy...';
+      showCartStockAlert('');
+
+      const dayChanged = resetIfNewDay();
+      const syncRes = await syncCatalog(false);
+
+      state.isValidatingOrder = false;
+      sendBtn.textContent = originalLabel;
+
+      if (!syncRes.ok) {
+        showCartStockAlert('⚠️ No pudimos verificar la disponibilidad de hoy en vivo. Revisá tu conexión a internet e intentá nuevamente.');
+        showToast('Sin conexión: no se pudo verificar el menú de hoy');
+        updateSendButtonState();
+        return;
+      }
+
+      if (dayChanged || syncRes.removed.length > 0 || state.cart.length === 0) {
+        const msg = syncRes.removed.length > 0
+          ? `⚠️ Actualizamos el menú de hoy y quitamos productos que ya no están disponibles: ${syncRes.removed.join(', ')}. Elegí del menú vigente antes de enviar.`
+          : '⚠️ El menú cambió de día y se actualizó automáticamente. Elegí tus platos del menú de hoy.';
+        showCartStockAlert(msg);
+        showToast('Revisá tu carrito: se actualizó el menú de hoy');
+        updateSendButtonState();
+        return;
+      }
+
       const name = document.getElementById('cust-name').value.trim();
       const phone = document.getElementById('cust-phone').value.trim();
       const addr = document.getElementById('cust-address').value.trim();
@@ -1662,7 +1888,11 @@
       ].filter(Boolean);
 
       const waUrl = `https://wa.me/${state.catalog.config.whatsapp}?text=${encodeURIComponent(lines.join('\n'))}`;
-      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      updateSendButtonState();
+      const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
+      if (!popup) {
+        window.location.href = waUrl;
+      }
     });
 
     document.getElementById('refresh-btn').addEventListener('click', () => syncCatalog(true));
@@ -1757,18 +1987,48 @@
       if (e.target === installModal) installModal.classList.add('hidden');
     });
 
-    // Register Service Worker & Manifest dynamically on live HTTPS domain
+    // Register Service Worker & auto-check updates on live HTTPS domain
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
+        navigator.serviceWorker.register('/sw.js').then((reg) => {
+          window.__tvsSwReg = reg;
+          reg.update().catch(() => {});
+        }).catch(() => {});
       });
     }
+
+    function handleAppResume(force = false) {
+      const dayChanged = resetIfNewDay();
+      updateArmaAvailability();
+      if (window.__tvsSwReg) {
+        window.__tvsSwReg.update().catch(() => {});
+      }
+      if (force || dayChanged || !state.catalogLoadedLive || (Date.now() - state.lastSyncAt > 15000)) {
+        syncCatalog(false);
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        handleAppResume(false);
+      }
+    });
+    window.addEventListener('pageshow', (e) => {
+      handleAppResume(Boolean(e && e.persisted));
+    });
+    window.addEventListener('focus', () => handleAppResume(false));
+    window.addEventListener('online', () => handleAppResume(true));
 
     // Initial render + live sync + Arma tu ensalada time-gate check
     renderAll();
     updateArmaAvailability();
     syncCatalog(false);
-    setInterval(() => syncCatalog(false), 60000);
+    setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        resetIfNewDay();
+        syncCatalog(false);
+      }
+    }, 45000);
     setInterval(updateArmaAvailability, 30000);
   </script>
   <script src="/nutri-visor.js" defer></script>
