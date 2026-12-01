@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tu-vianda-sana-v11';
+const CACHE_NAME = 'tu-vianda-sana-v12';
 const STATIC_ASSETS = ['/manifest.json', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/nutri-visor.js'];
 
 self.addEventListener('install', (event) => {
