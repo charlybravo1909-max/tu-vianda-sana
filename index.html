@@ -411,10 +411,15 @@
                   </a>
                 </div>
               </div>
-              <label id="transfer-confirm-label" class="flex items-start gap-2 opacity-50 cursor-not-allowed select-none">
-                <input id="transfer-confirmed" type="checkbox" disabled class="mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
-                <span class="leading-snug">3. Confirmo que ya realicé la transferencia y <strong>adjuntaré la captura o PDF del comprobante</strong> en el chat de WhatsApp.</span>
-              </label>
+              <div class="space-y-1.5">
+                <p id="transfer-confirm-hint" class="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                  🔒 Primero copiá el alias y elegí el medio de transferencia para habilitar la confirmación.
+                </p>
+                <label id="transfer-confirm-label" class="flex items-start gap-2 opacity-50 cursor-not-allowed select-none">
+                  <input id="transfer-confirmed" type="checkbox" disabled class="mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+                  <span class="leading-snug">3. Confirmo que ya realicé la transferencia y <strong>adjuntaré la captura o PDF del comprobante</strong> en el chat de WhatsApp.</span>
+                </label>
+              </div>
             </div>
 
             <!-- Efectivo Details -->
@@ -428,6 +433,7 @@
       </div>
 
       <div class="px-5 py-4 border-t border-emerald-100 bg-white flex flex-col gap-2">
+        <p id="send-btn-hint" class="hidden text-center text-[11px] font-semibold text-amber-800"></p>
         <button id="send-whatsapp-btn" type="button"
           class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-extrabold text-base shadow-md transition cursor-pointer">
           Enviar pedido por WhatsApp 📲
@@ -1486,6 +1492,7 @@
 
     function updateSendButtonState() {
       const btn = document.getElementById('send-whatsapp-btn');
+      const hintEl = document.getElementById('send-btn-hint');
       const nameOk = document.getElementById('cust-name').value.trim().length > 0;
       const phoneOk = document.getElementById('cust-phone').value.trim().length > 0;
       const addrOk = document.getElementById('cust-address').value.trim().length > 0;
@@ -1493,9 +1500,36 @@
       document.getElementById('missing-fields-hint').classList.toggle('hidden', fieldsOk);
       const cartOk = state.cart.length > 0;
       const cashOk = document.getElementById('cash-change').value.trim().length > 0;
-      const transferOk = state.aliasCopied && Boolean(state.paymentWallet) && document.getElementById('transfer-confirmed').checked;
+      const confirmedChecked = document.getElementById('transfer-confirmed').checked;
+      const transferOk = state.aliasCopied && Boolean(state.paymentWallet) && confirmedChecked;
       const payOk = state.paymentMethod === 'efectivo' ? cashOk : transferOk;
-      btn.disabled = !(fieldsOk && cartOk && payOk && state.catalogLoadedLive && !state.isValidatingOrder);
+      const canSend = fieldsOk && cartOk && payOk && state.catalogLoadedLive && !state.isValidatingOrder;
+      btn.disabled = !canSend;
+
+      if (hintEl) {
+        let hintMsg = '';
+        if (state.isValidatingOrder) {
+          hintMsg = 'Verificando disponibilidad del menú...';
+        } else if (!state.catalogLoadedLive) {
+          hintMsg = 'Sincronizando menú en vivo...';
+        } else if (!cartOk) {
+          hintMsg = 'Agregá al menos un producto al pedido para habilitar el envío por WhatsApp.';
+        } else if (!fieldsOk) {
+          hintMsg = 'Completá Nombre, Teléfono y Dirección para habilitar el envío por WhatsApp.';
+        } else if (state.paymentMethod === 'efectivo' && !cashOk) {
+          hintMsg = 'Indicá con cuánto abonás en efectivo para habilitar el envío.';
+        } else if (state.paymentMethod === 'transferencia') {
+          if (!state.aliasCopied) {
+            hintMsg = 'Paso 1: Copiá el alias para habilitar el medio de pago y la confirmación.';
+          } else if (!state.paymentWallet) {
+            hintMsg = 'Paso 2: Elegí tu banco o billetera para habilitar la confirmación.';
+          } else if (!confirmedChecked) {
+            hintMsg = 'Paso 3: Tildá la confirmación de transferencia para enviar por WhatsApp.';
+          }
+        }
+        hintEl.textContent = hintMsg;
+        hintEl.classList.toggle('hidden', !hintMsg);
+      }
     }
 
     window.__TVS_GET_STATE__ = () => state;
@@ -1958,7 +1992,19 @@
         }
       }
 
+      const confirmHint = document.getElementById('transfer-confirm-hint');
       const canConfirm = state.aliasCopied && Boolean(state.paymentWallet);
+      if (confirmHint) {
+        if (!state.aliasCopied) {
+          confirmHint.textContent = '🔒 Primero copiá el alias y elegí el medio de transferencia para habilitar la confirmación.';
+          confirmHint.classList.remove('hidden');
+        } else if (!state.paymentWallet) {
+          confirmHint.textContent = '🔒 Elegí tu banco o billetera virtual para habilitar la confirmación de transferencia.';
+          confirmHint.classList.remove('hidden');
+        } else {
+          confirmHint.classList.add('hidden');
+        }
+      }
       if (confirmInput && confirmLabel) {
         confirmInput.disabled = !canConfirm;
         if (!canConfirm) {
@@ -2068,11 +2114,26 @@
       }
     });
 
-    document.getElementById('cust-name').addEventListener('input', updateSendButtonState);
-    document.getElementById('cust-phone').addEventListener('input', updateSendButtonState);
-    document.getElementById('cust-address').addEventListener('input', updateSendButtonState);
-    document.getElementById('cash-change').addEventListener('input', updateSendButtonState);
+    ['cust-name', 'cust-phone', 'cust-address', 'cash-change'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', updateSendButtonState);
+        el.addEventListener('change', updateSendButtonState);
+      }
+    });
     document.getElementById('transfer-confirmed').addEventListener('change', updateSendButtonState);
+    const transferConfirmLabelEl = document.getElementById('transfer-confirm-label');
+    if (transferConfirmLabelEl) {
+      transferConfirmLabelEl.addEventListener('click', (e) => {
+        if (!state.aliasCopied) {
+          e.preventDefault();
+          showToast('Primero copiá el alias para habilitar la confirmación');
+        } else if (!state.paymentWallet) {
+          e.preventDefault();
+          showToast('Primero elegí tu banco o billetera para habilitar la confirmación');
+        }
+      });
+    }
 
     document.getElementById('copy-alias-btn').addEventListener('click', async () => {
       const alias = state.catalog.config.alias;
