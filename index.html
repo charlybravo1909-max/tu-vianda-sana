@@ -368,25 +368,28 @@
             <div id="pay-transfer-box" class="space-y-2.5 text-xs text-emerald-900">
               <div class="flex items-center justify-between gap-2 bg-white rounded-xl border border-emerald-200 px-3 py-2">
                 <div>
-                  <span class="text-emerald-700 block">Alias para transferir:</span>
-                  <strong id="alias-display" class="text-sm text-emerald-950 select-all">tuvianda.sana</strong>
+                  <span class="text-emerald-700 block">1. Alias para transferir:</span>
+                  <strong id="alias-display" class="text-sm text-emerald-950 select-all">charly.bravo.1988</strong>
                 </div>
                 <button id="copy-alias-btn" type="button"
-                  class="px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold cursor-pointer">
-                  Copiar alias
+                  class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer transition">
+                  📋 Copiar alias
                 </button>
               </div>
               <div>
-                <span class="block font-semibold text-emerald-900 mb-1.5">¿Desde qué medio transferís?</span>
+                <span class="block font-semibold text-emerald-900 mb-1.5">2. ¿Desde qué medio transferís?</span>
+                <p id="wallet-lock-hint" class="mb-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                  🔒 Primero copiá el alias para habilitar el medio de transferencia.
+                </p>
                 <div class="grid grid-cols-3 gap-1.5">
-                  <button type="button" data-wallet="Banco" class="wallet-btn py-1.5 px-2 rounded-lg border-2 border-emerald-500 bg-white font-bold text-[11px] text-emerald-950 cursor-pointer">🏦 Banco</button>
-                  <button type="button" data-wallet="Mercado Pago" class="wallet-btn py-1.5 px-2 rounded-lg border border-emerald-200 bg-white/80 font-semibold text-[11px] text-emerald-900 cursor-pointer">💙 Mercado Pago</button>
-                  <button type="button" data-wallet="Otra billetera virtual" class="wallet-btn py-1.5 px-2 rounded-lg border border-emerald-200 bg-white/80 font-semibold text-[11px] text-emerald-900 cursor-pointer">📱 Otra billetera</button>
+                  <button type="button" data-wallet="Banco" disabled class="wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed">🏦 Banco</button>
+                  <button type="button" data-wallet="Mercado Pago" disabled class="wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed">💙 Mercado Pago</button>
+                  <button type="button" data-wallet="Otra billetera virtual" disabled class="wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed">📱 Otra billetera</button>
                 </div>
               </div>
-              <label class="flex items-start gap-2 cursor-pointer select-none">
-                <input id="transfer-confirmed" type="checkbox" class="mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
-                <span class="leading-snug">Confirmo que ya realicé la transferencia y <strong>adjuntaré la captura o PDF del comprobante</strong> en el chat de WhatsApp.</span>
+              <label id="transfer-confirm-label" class="flex items-start gap-2 opacity-50 cursor-not-allowed select-none">
+                <input id="transfer-confirmed" type="checkbox" disabled class="mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
+                <span class="leading-snug">3. Confirmo que ya realicé la transferencia y <strong>adjuntaré la captura o PDF del comprobante</strong> en el chat de WhatsApp.</span>
               </label>
             </div>
 
@@ -516,7 +519,7 @@
       config: {
         horario_texto: '⏰ Pedido hasta 10:15 am',
         whatsapp: '5492995981735',
-        alias: 'tuvianda.sana',
+        alias: 'charly.bravo.1988',
         precio_menu: 15000,
         precio_arma_ensalada: 15000,
         max_ingredientes: 6,
@@ -658,7 +661,8 @@
       armaAderezo: 'Dip de la casa (incluido)',
       selectedHouseAderezo: 'Dip de la casa',
       paymentMethod: 'transferencia',
-      paymentWallet: 'Banco',
+      paymentWallet: '',
+      aliasCopied: false,
       activeTab: 'menus',
       catalogLoadedLive: false,
       catalogSyncing: true,
@@ -1463,7 +1467,8 @@
       document.getElementById('missing-fields-hint').classList.toggle('hidden', fieldsOk);
       const cartOk = state.cart.length > 0;
       const cashOk = document.getElementById('cash-change').value.trim().length > 0;
-      const payOk = state.paymentMethod === 'efectivo' ? cashOk : document.getElementById('transfer-confirmed').checked;
+      const transferOk = state.aliasCopied && Boolean(state.paymentWallet) && document.getElementById('transfer-confirmed').checked;
+      const payOk = state.paymentMethod === 'efectivo' ? cashOk : transferOk;
       btn.disabled = !(fieldsOk && cartOk && payOk && state.catalogLoadedLive && !state.isValidatingOrder);
     }
 
@@ -1799,6 +1804,63 @@
     kitchenClosedModal.addEventListener('click', (e) => { if (e.target === kitchenClosedModal) closeKitchenClosedModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeKitchenClosedModal(); });
 
+    function updateTransferStepUI() {
+      const copyBtn = document.getElementById('copy-alias-btn');
+      const lockHint = document.getElementById('wallet-lock-hint');
+      const confirmInput = document.getElementById('transfer-confirmed');
+      const confirmLabel = document.getElementById('transfer-confirm-label');
+
+      if (copyBtn) {
+        if (state.aliasCopied) {
+          copyBtn.textContent = '✓ Alias copiado';
+          copyBtn.className = 'px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 font-bold cursor-pointer transition';
+        } else {
+          copyBtn.textContent = '📋 Copiar alias';
+          copyBtn.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer transition';
+        }
+      }
+
+      if (lockHint) {
+        if (!state.aliasCopied) {
+          lockHint.textContent = '🔒 Primero copiá el alias para habilitar el medio de transferencia.';
+          lockHint.className = 'mb-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800';
+        } else if (!state.paymentWallet) {
+          lockHint.textContent = '✓ Alias copiado. Ahora elegí desde qué medio transferís:';
+          lockHint.className = 'mb-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800';
+        } else {
+          lockHint.textContent = `✓ Alias copiado • Medio elegido: ${state.paymentWallet}`;
+          lockHint.className = 'mb-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800';
+        }
+      }
+
+      document.querySelectorAll('.wallet-btn').forEach(b => {
+        if (!state.aliasCopied) {
+          b.disabled = true;
+          b.className = 'wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed';
+        } else {
+          b.disabled = false;
+          if (state.paymentWallet && b.dataset.wallet === state.paymentWallet) {
+            b.className = 'wallet-btn py-1.5 px-2 rounded-lg border-2 border-emerald-500 bg-white font-bold text-[11px] text-emerald-950 cursor-pointer';
+          } else {
+            b.className = 'wallet-btn py-1.5 px-2 rounded-lg border border-emerald-200 bg-white/80 hover:bg-white font-semibold text-[11px] text-emerald-900 cursor-pointer';
+          }
+        }
+      });
+
+      const canConfirm = state.aliasCopied && Boolean(state.paymentWallet);
+      if (confirmInput && confirmLabel) {
+        confirmInput.disabled = !canConfirm;
+        if (!canConfirm) {
+          confirmInput.checked = false;
+          confirmLabel.classList.add('opacity-50', 'cursor-not-allowed');
+          confirmLabel.classList.remove('cursor-pointer');
+        } else {
+          confirmLabel.classList.remove('opacity-50', 'cursor-not-allowed');
+          confirmLabel.classList.add('cursor-pointer');
+        }
+      }
+    }
+
     // Payment method toggle
     document.querySelectorAll('.pay-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1811,19 +1873,20 @@
         btn.classList.remove('border-emerald-200', 'bg-white/70');
         document.getElementById('pay-transfer-box').classList.toggle('hidden', state.paymentMethod !== 'transferencia');
         document.getElementById('pay-cash-box').classList.toggle('hidden', state.paymentMethod !== 'efectivo');
+        updateTransferStepUI();
         updateSendButtonState();
       });
     });
 
     document.querySelectorAll('.wallet-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        if (!state.aliasCopied) {
+          showToast('Primero copiá el alias para habilitar el medio de transferencia');
+          return;
+        }
         state.paymentWallet = btn.dataset.wallet;
-        document.querySelectorAll('.wallet-btn').forEach(b => {
-          b.classList.remove('border-2', 'border-emerald-500', 'font-bold', 'bg-white');
-          b.classList.add('border', 'border-emerald-200', 'font-semibold', 'bg-white/80');
-        });
-        btn.classList.add('border-2', 'border-emerald-500', 'font-bold', 'bg-white');
-        btn.classList.remove('border', 'border-emerald-200', 'font-semibold', 'bg-white/80');
+        updateTransferStepUI();
+        updateSendButtonState();
         if (state.paymentWallet === 'Mercado Pago') {
           window.open('https://www.mercadopago.com.ar/', '_blank', 'noopener,noreferrer');
         }
@@ -1848,8 +1911,13 @@
         document.execCommand('copy');
         document.body.removeChild(ta);
       }
-      showToast(`Alias "${alias}" copiado`);
+      state.aliasCopied = true;
+      updateTransferStepUI();
+      updateSendButtonState();
+      showToast(`Alias "${alias}" copiado. Ya podés elegir el medio de transferencia`);
     });
+
+    updateTransferStepUI();
 
     function getArgentinaDateTimeParts() {
       const now = new Date();
