@@ -386,6 +386,30 @@
                   <button type="button" data-wallet="Mercado Pago" disabled class="wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed">💙 Mercado Pago</button>
                   <button type="button" data-wallet="Otra billetera virtual" disabled class="wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed">📱 Otra billetera</button>
                 </div>
+
+                <!-- Inline pick list: Bancos de Argentina -->
+                <div id="bank-picker-wrap" class="hidden mt-2 space-y-1.5">
+                  <label for="bank-select" class="block text-[11px] font-bold text-emerald-950">Elegí tu banco para ir directo a transferir:</label>
+                  <select id="bank-select" class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+                    <option value="">-- Seleccioná tu banco --</option>
+                  </select>
+                </div>
+
+                <!-- Inline pick list: Otras billeteras virtuales de Argentina -->
+                <div id="wallet-picker-wrap" class="hidden mt-2 space-y-1.5">
+                  <label for="wallet-select" class="block text-[11px] font-bold text-emerald-950">Elegí tu billetera virtual para ir directo a transferir:</label>
+                  <select id="wallet-select" class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+                    <option value="">-- Seleccioná tu billetera --</option>
+                  </select>
+                </div>
+
+                <!-- Quick reopen button in case popup was blocked or user wants to reopen -->
+                <div id="provider-reopen-wrap" class="hidden mt-2">
+                  <a id="provider-reopen-link" href="#" target="_blank" rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 font-bold text-[11px] transition">
+                    🔗 Abrir nuevamente
+                  </a>
+                </div>
               </div>
               <label id="transfer-confirm-label" class="flex items-start gap-2 opacity-50 cursor-not-allowed select-none">
                 <input id="transfer-confirmed" type="checkbox" disabled class="mt-0.5 w-4 h-4 accent-emerald-600 rounded" />
@@ -661,7 +685,9 @@
       armaAderezo: 'Dip de la casa (incluido)',
       selectedHouseAderezo: 'Dip de la casa',
       paymentMethod: 'transferencia',
+      paymentCategory: '',
       paymentWallet: '',
+      paymentProviderUrl: '',
       aliasCopied: false,
       activeTab: 'menus',
       catalogLoadedLive: false,
@@ -1804,11 +1830,75 @@
     kitchenClosedModal.addEventListener('click', (e) => { if (e.target === kitchenClosedModal) closeKitchenClosedModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeKitchenClosedModal(); });
 
+    const ARGENTINA_BANKS = [
+      { id: 'bpn', label: 'BPN (Banco Provincia del Neuquén)', url: 'https://www.bpn.com.ar/Personas/HomeBanking' },
+      { id: 'bna', label: 'Banco Nación (BNA)', url: 'https://www.bna.com.ar/' },
+      { id: 'galicia', label: 'Banco Galicia', url: 'https://www.bancogalicia.com/' },
+      { id: 'santander', label: 'Banco Santander', url: 'https://www.santander.com.ar/' },
+      { id: 'bbva', label: 'BBVA Argentina', url: 'https://www.bbva.com.ar/' },
+      { id: 'macro', label: 'Banco Macro', url: 'https://www.macro.com.ar/' },
+      { id: 'patagonia', label: 'Banco Patagonia', url: 'https://www.bancopatagonia.com.ar/' },
+      { id: 'provincia', label: 'Banco Provincia (BAPRO)', url: 'https://www.bancoprovincia.com.ar/' },
+      { id: 'ciudad', label: 'Banco Ciudad', url: 'https://www.bancociudad.com.ar/' },
+      { id: 'icbc', label: 'ICBC Argentina', url: 'https://www.icbc.com.ar/' },
+      { id: 'credicoop', label: 'Banco Credicoop', url: 'https://www.bancocredicoop.coop/' },
+      { id: 'supervielle', label: 'Banco Supervielle', url: 'https://www.supervielle.com.ar/' },
+      { id: 'hipotecario', label: 'Banco Hipotecario', url: 'https://www.hipotecario.com.ar/' },
+      { id: 'brubank', label: 'Brubank', url: 'https://www.brubank.com/' },
+      { id: 'otro_banco', label: 'Otro banco (abrir manualmente)', url: '' }
+    ];
+
+    const ARGENTINA_WALLETS = [
+      { id: 'naranjax', label: 'Naranja X', url: 'https://www.naranjax.com/cuenta' },
+      { id: 'uala', label: 'Ualá', url: 'https://www.uala.com.ar/' },
+      { id: 'modo', label: 'MODO', url: 'https://www.modo.com.ar/' },
+      { id: 'micarrefour', label: 'Mi Carrefour', url: 'https://www.micarrefour.com.ar/' },
+      { id: 'personalpay', label: 'Personal Pay', url: 'https://www.personal.com.ar/pay' },
+      { id: 'prex', label: 'Prex', url: 'https://www.prexcard.com.ar/' },
+      { id: 'lemon', label: 'Lemon Cash', url: 'https://lemon.me/' },
+      { id: 'cuentadni', label: 'Cuenta DNI', url: 'https://www.bancoprovincia.com.ar/' },
+      { id: 'bnamas', label: 'BNA+', url: 'https://www.bna.com.ar/' },
+      { id: 'otra_billetera', label: 'Otra billetera (abrir manualmente)', url: '' }
+    ];
+
+    (function populateTransferPickLists() {
+      const bankSelect = document.getElementById('bank-select');
+      const walletSelect = document.getElementById('wallet-select');
+      if (bankSelect) {
+        ARGENTINA_BANKS.forEach(item => {
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = item.label;
+          bankSelect.appendChild(opt);
+        });
+      }
+      if (walletSelect) {
+        ARGENTINA_WALLETS.forEach(item => {
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = item.label;
+          walletSelect.appendChild(opt);
+        });
+      }
+    })();
+
+    function openPaymentProviderUrl(url, label) {
+      if (!url) return;
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        showToast(`Tocá "Abrir ${label}" si tu navegador bloqueó la ventana`);
+      }
+    }
+
     function updateTransferStepUI() {
       const copyBtn = document.getElementById('copy-alias-btn');
       const lockHint = document.getElementById('wallet-lock-hint');
       const confirmInput = document.getElementById('transfer-confirmed');
       const confirmLabel = document.getElementById('transfer-confirm-label');
+      const bankPickerWrap = document.getElementById('bank-picker-wrap');
+      const walletPickerWrap = document.getElementById('wallet-picker-wrap');
+      const reopenWrap = document.getElementById('provider-reopen-wrap');
+      const reopenLink = document.getElementById('provider-reopen-link');
 
       if (copyBtn) {
         if (state.aliasCopied) {
@@ -1824,8 +1914,12 @@
         if (!state.aliasCopied) {
           lockHint.textContent = '🔒 Primero copiá el alias para habilitar el medio de transferencia.';
           lockHint.className = 'mb-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800';
-        } else if (!state.paymentWallet) {
+        } else if (!state.paymentCategory) {
           lockHint.textContent = '✓ Alias copiado. Ahora elegí desde qué medio transferís:';
+          lockHint.className = 'mb-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800';
+        } else if (!state.paymentWallet) {
+          const what = state.paymentCategory === 'Banco' ? 'tu banco' : 'tu billetera virtual';
+          lockHint.textContent = `✓ Seleccioná ${what} en la lista de abajo para ir a transferir.`;
           lockHint.className = 'mb-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800';
         } else {
           lockHint.textContent = `✓ Alias copiado • Medio elegido: ${state.paymentWallet}`;
@@ -1839,13 +1933,30 @@
           b.className = 'wallet-btn py-1.5 px-2 rounded-lg border border-gray-200 bg-gray-100 font-semibold text-[11px] text-gray-400 opacity-60 cursor-not-allowed';
         } else {
           b.disabled = false;
-          if (state.paymentWallet && b.dataset.wallet === state.paymentWallet) {
+          if (state.paymentCategory && b.dataset.wallet === state.paymentCategory) {
             b.className = 'wallet-btn py-1.5 px-2 rounded-lg border-2 border-emerald-500 bg-white font-bold text-[11px] text-emerald-950 cursor-pointer';
           } else {
             b.className = 'wallet-btn py-1.5 px-2 rounded-lg border border-emerald-200 bg-white/80 hover:bg-white font-semibold text-[11px] text-emerald-900 cursor-pointer';
           }
         }
       });
+
+      if (bankPickerWrap) {
+        bankPickerWrap.classList.toggle('hidden', !(state.aliasCopied && state.paymentCategory === 'Banco'));
+      }
+      if (walletPickerWrap) {
+        walletPickerWrap.classList.toggle('hidden', !(state.aliasCopied && state.paymentCategory === 'Otra billetera virtual'));
+      }
+
+      if (reopenWrap && reopenLink) {
+        if (state.aliasCopied && state.paymentWallet && state.paymentProviderUrl) {
+          reopenLink.href = state.paymentProviderUrl;
+          reopenLink.textContent = `🔗 Abrir ${state.paymentWallet} nuevamente ↗`;
+          reopenWrap.classList.remove('hidden');
+        } else {
+          reopenWrap.classList.add('hidden');
+        }
+      }
 
       const canConfirm = state.aliasCopied && Boolean(state.paymentWallet);
       if (confirmInput && confirmLabel) {
@@ -1884,13 +1995,77 @@
           showToast('Primero copiá el alias para habilitar el medio de transferencia');
           return;
         }
-        state.paymentWallet = btn.dataset.wallet;
-        updateTransferStepUI();
-        updateSendButtonState();
-        if (state.paymentWallet === 'Mercado Pago') {
-          window.open('https://www.mercadopago.com.ar/', '_blank', 'noopener,noreferrer');
+        const selectedCategory = btn.dataset.wallet;
+        state.paymentCategory = selectedCategory;
+
+        if (selectedCategory === 'Mercado Pago') {
+          state.paymentWallet = 'Mercado Pago';
+          state.paymentProviderUrl = 'https://www.mercadopago.com.ar/';
+          const bs = document.getElementById('bank-select');
+          const ws = document.getElementById('wallet-select');
+          if (bs) bs.value = '';
+          if (ws) ws.value = '';
+          updateTransferStepUI();
+          updateSendButtonState();
+          openPaymentProviderUrl(state.paymentProviderUrl, 'Mercado Pago');
+        } else if (selectedCategory === 'Banco') {
+          const bs = document.getElementById('bank-select');
+          const ws = document.getElementById('wallet-select');
+          if (ws) ws.value = '';
+          const currentBank = bs ? ARGENTINA_BANKS.find(b => b.id === bs.value) : null;
+          state.paymentWallet = currentBank ? (currentBank.id === 'otro_banco' ? 'Banco' : `Banco - ${currentBank.label}`) : '';
+          state.paymentProviderUrl = currentBank ? currentBank.url : '';
+          updateTransferStepUI();
+          updateSendButtonState();
+          if (bs) bs.focus();
+        } else {
+          const bs = document.getElementById('bank-select');
+          const ws = document.getElementById('wallet-select');
+          if (bs) bs.value = '';
+          const currentWallet = ws ? ARGENTINA_WALLETS.find(w => w.id === ws.value) : null;
+          state.paymentWallet = currentWallet ? (currentWallet.id === 'otra_billetera' ? 'Otra billetera virtual' : currentWallet.label) : '';
+          state.paymentProviderUrl = currentWallet ? currentWallet.url : '';
+          updateTransferStepUI();
+          updateSendButtonState();
+          if (ws) ws.focus();
         }
       });
+    });
+
+    document.getElementById('bank-select').addEventListener('change', (e) => {
+      const bank = ARGENTINA_BANKS.find(b => b.id === e.target.value);
+      if (!bank) {
+        state.paymentWallet = '';
+        state.paymentProviderUrl = '';
+        updateTransferStepUI();
+        updateSendButtonState();
+        return;
+      }
+      state.paymentWallet = bank.id === 'otro_banco' ? 'Banco' : `Banco - ${bank.label}`;
+      state.paymentProviderUrl = bank.url;
+      updateTransferStepUI();
+      updateSendButtonState();
+      if (bank.url) {
+        openPaymentProviderUrl(bank.url, bank.label);
+      }
+    });
+
+    document.getElementById('wallet-select').addEventListener('change', (e) => {
+      const wallet = ARGENTINA_WALLETS.find(w => w.id === e.target.value);
+      if (!wallet) {
+        state.paymentWallet = '';
+        state.paymentProviderUrl = '';
+        updateTransferStepUI();
+        updateSendButtonState();
+        return;
+      }
+      state.paymentWallet = wallet.id === 'otra_billetera' ? 'Otra billetera virtual' : wallet.label;
+      state.paymentProviderUrl = wallet.url;
+      updateTransferStepUI();
+      updateSendButtonState();
+      if (wallet.url) {
+        openPaymentProviderUrl(wallet.url, wallet.label);
+      }
     });
 
     document.getElementById('cust-name').addEventListener('input', updateSendButtonState);
